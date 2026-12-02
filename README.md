@@ -233,6 +233,7 @@ Paste a key as given; base64 or hex both work, and the plugin tries both byte or
 
 - **Device actions:** Set Number / Select / Text; Press Button; light brightness with transition and light effect;
   cover stop and tilt; valve stop; fan options; lock command; climate options.
+- **Device settings:** open Edit Device Settings on a Number, Select or Text device to see the value the board holds and change it; Save sends it to the board. Push Button devices have a **Press Now** button there.
 - **Board actions:** Reconnect, Sync Entities, Validate, Compile, Compile and Install OTA.
 - **General actions:** Run ESPHome API Action, Check Device Builder for Updates, Update All Out-of-date Boards.
 - **Triggers:** ESPHome Event Received, ESPHome Board Event, ESPHome Board Went Offline, Firmware Build Finished.

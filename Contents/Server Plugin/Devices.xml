@@ -319,6 +319,16 @@
 
     <Device type="relay" id="espButton" allowUserCreation="false">
         <Name>ESPHome Push Button</Name>
+        <ConfigUI>
+            <Field id="pressNow" type="button">
+                <Label>Button:</Label>
+                <Title>Press Now</Title>
+                <CallbackMethod>config_press_button</CallbackMethod>
+            </Field>
+            <Field id="pressHelp" type="label" fontSize="small" alignWithControl="true">
+                <Label>Presses this button on the board straight away, without closing this window.</Label>
+            </Field>
+        </ConfigUI>
         <States>
             <State id="online">
                 <ValueType>Boolean</ValueType>
@@ -460,6 +470,17 @@
 
     <Device type="custom" id="espNumber" allowUserCreation="false">
         <Name>ESPHome Number</Name>
+        <ConfigUI>
+            <Field id="rangeInfo" type="textfield" readonly="YES" defaultValue="">
+                <Label>Allowed range:</Label>
+            </Field>
+            <Field id="newValue" type="textfield" defaultValue="">
+                <Label>Value:</Label>
+            </Field>
+            <Field id="newValueHelp" type="label" fontSize="small" alignWithControl="true">
+                <Label>Shows the value on the board now. Change it and click Save to send the new value to the board. The board keeps its own copy, so nothing is stored in Indigo.</Label>
+            </Field>
+        </ConfigUI>
         <States>
             <State id="value">
                 <ValueType>Number</ValueType>
@@ -502,6 +523,15 @@
 
     <Device type="custom" id="espSelect" allowUserCreation="false">
         <Name>ESPHome Select</Name>
+        <ConfigUI>
+            <Field id="newOption" type="menu">
+                <Label>Selected option:</Label>
+                <List class="self" method="list_select_options" dynamicReload="true"/>
+            </Field>
+            <Field id="newOptionHelp" type="label" fontSize="small" alignWithControl="true">
+                <Label>Shows the option on the board now. Pick another and click Save to send it to the board.</Label>
+            </Field>
+        </ConfigUI>
         <States>
             <State id="value">
                 <ValueType>String</ValueType>
@@ -529,6 +559,14 @@
 
     <Device type="custom" id="espText" allowUserCreation="false">
         <Name>ESPHome Text</Name>
+        <ConfigUI>
+            <Field id="newValue" type="textfield" defaultValue="">
+                <Label>Text:</Label>
+            </Field>
+            <Field id="newValueHelp" type="label" fontSize="small" alignWithControl="true">
+                <Label>Shows the text on the board now. Change it and click Save to send it to the board.</Label>
+            </Field>
+        </ConfigUI>
         <States>
             <State id="value">
                 <ValueType>String</ValueType>

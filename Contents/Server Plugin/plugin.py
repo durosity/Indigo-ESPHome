@@ -37,6 +37,7 @@ from indigo_link import IndigoLink, event_data_json
 
 CORE_TYPE = "espCore"
 TRACKER_TYPE = "espBleTracker"
+SETTABLE_TYPES = ("espNumber", "espSelect", "espText")   # entities with a value you can set from device settings
 
 
 def _float(value, default=None):
@@ -44,6 +45,13 @@ def _float(value, default=None):
         return float(str(value).strip())
     except (TypeError, ValueError):
         return default
+
+
+def _fmt_num(value):
+    f = _float(value)
+    if f is None:
+        return ""
+    return str(int(f)) if f == int(f) else f"{f:.6g}"
 
 
 def _json_list(text):
@@ -78,6 +86,7 @@ class Plugin(indigo.PluginBase):
         self.link = IndigoLink(self)
         self.ble = BLEPresence(self)
         self.backups = None
+        self._pending_set = {}        # dev id -> (client method, value) validated in device settings, sent on Save
 
     # ====================================================================== #
     # Startup / shutdown and the asyncio loop
@@ -300,9 +309,98 @@ class Plugin(indigo.PluginBase):
                     v = values.get(f, "").strip()
                     if v and (not v.isdigit() or int(v) > 65535):
                         errors[f] = "0-65535, or blank for any"
+        elif type_id in SETTABLE_TYPES:
+            self._validate_entity_set(values, type_id, dev_id, errors)
         if errors:
             return False, values, errors
         return True, values
+
+    def getDeviceConfigUiValues(self, props, type_id, dev_id):
+        """Pre-fill the settings window of number / select / text entities with what the board holds now."""
+        errors = indigo.Dict()
+        if type_id not in SETTABLE_TYPES:
+            return props, errors
+        try:
+            dev = indigo.devices[dev_id]
+        except (KeyError, ValueError):
+            return props, errors
+        if type_id == "espNumber":
+            lo = _float(dev.states.get("minValue"), _float(dev.pluginProps.get("minValue")))
+            hi = _float(dev.states.get("maxValue"), _float(dev.pluginProps.get("maxValue")))
+            step = _float(dev.states.get("step"))
+            unit = str(dev.states.get("unit") or dev.pluginProps.get("unit") or "").strip()
+            info = f"{_fmt_num(lo)} to {_fmt_num(hi)}" if lo is not None and hi is not None and lo < hi else "not reported"
+            if step:
+                info += f", step {_fmt_num(step)}"
+            if unit:
+                info += f" ({unit})"
+            props["rangeInfo"] = info
+            props["newValue"] = _fmt_num(dev.states.get("value"))
+        elif type_id == "espSelect":
+            props["newOption"] = str(dev.states.get("value") or "")
+        else:
+            props["newValue"] = str(dev.states.get("value") or "")
+        return props, errors
+
+    def _validate_entity_set(self, values, type_id, dev_id, errors):
+        dev = indigo.devices[dev_id]
+        pending = None
+        if type_id == "espNumber":
+            value = _float(values.get("newValue", ""))
+            if value is None:
+                errors["newValue"] = "Enter a number"
+            else:
+                lo = _float(dev.states.get("minValue"), _float(dev.pluginProps.get("minValue")))
+                hi = _float(dev.states.get("maxValue"), _float(dev.pluginProps.get("maxValue")))
+                if lo is not None and hi is not None and lo < hi and not lo <= value <= hi:
+                    errors["newValue"] = f"Enter a value between {_fmt_num(lo)} and {_fmt_num(hi)}"
+                elif value != _float(dev.states.get("value")):
+                    pending = ("number_command", value)
+        elif type_id == "espSelect":
+            option = str(values.get("newOption", "")).strip()
+            options = _json_list(dev.pluginProps.get("optionsJson"))
+            if option and options and option not in options:
+                errors["newOption"] = "Pick one of the options the board reports"
+            elif option and option != str(dev.states.get("value") or ""):
+                pending = ("select_command", option)
+        else:
+            text = str(values.get("newValue", ""))
+            if text != str(dev.states.get("value") or ""):
+                pending = ("text_command", text)
+        if errors:
+            return
+        # the board is the source of truth - keep these transient fields out of the saved settings
+        for key in ("newValue", "newOption", "rangeInfo"):
+            if key in values:
+                values[key] = ""
+        if pending is None:
+            self._pending_set.pop(dev_id, None)
+        else:
+            self._pending_set[dev_id] = pending
+
+    def closedDeviceConfigUi(self, values, user_cancelled, type_id, dev_id):
+        pending = self._pending_set.pop(dev_id, None)
+        if user_cancelled or pending is None:
+            return
+        try:
+            dev = indigo.devices[dev_id]
+        except (KeyError, ValueError):
+            return
+        board = self._board_for(dev)
+        if board is None:
+            return
+        method, value = pending
+        if board.send(method, dev, value):
+            shown = _fmt_num(value) if method == "number_command" else value
+            self.logger.info(f'"{dev.name}": sent "{shown}" to the board')
+
+    def config_press_button(self, values, type_id, dev_id):
+        dev = indigo.devices[dev_id]
+        board = self._board_for(dev)
+        if board is not None and board.send("button_command", dev):
+            dev.updateStateOnServer("lastPressed", _now())
+            self.logger.info(f'"{dev.name}": pressed')
+        return values
 
     def unique_device_name(self, name):
         candidate, n = name, 2
