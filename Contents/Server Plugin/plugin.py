@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import subprocess
+import urllib.parse
 import threading
 import time
 from collections import deque
@@ -37,6 +38,8 @@ from indigo_link import IndigoLink, event_data_json
 
 CORE_TYPE = "espCore"
 TRACKER_TYPE = "espBleTracker"
+DEFAULT_NAME_RE = re.compile(r"^new device(?: \d+)?$", re.IGNORECASE)          # Indigo's name for a new device
+DEFAULT_PREFIX_RE = re.compile(r"^new device(?: \d+)? - (.+)$", re.IGNORECASE)
 SETTABLE_TYPES = ("espNumber", "espSelect", "espText")   # entities with a value you can set from device settings
 
 
@@ -390,16 +393,13 @@ class Plugin(indigo.PluginBase):
         if board is None:
             return
         method, value = pending
-        if board.send(method, dev, value):
-            shown = _fmt_num(value) if method == "number_command" else value
-            self.logger.info(f'"{dev.name}": sent "{shown}" to the board')
+        board.send(method, dev, value)   # logged by send() when "Log commands sent" is on
 
     def config_press_button(self, values, type_id, dev_id):
         dev = indigo.devices[dev_id]
         board = self._board_for(dev)
         if board is not None and board.send("button_command", dev):
             dev.updateStateOnServer("lastPressed", _now())
-            self.logger.info(f'"{dev.name}": pressed')
         return values
 
     def unique_device_name(self, name):
@@ -444,7 +444,6 @@ class Plugin(indigo.PluginBase):
         elif t == "espButton":
             if a in (K.TurnOn, K.Toggle):
                 if board.send("button_command", dev):
-                    self.logger.info(f'"{dev.name}" pressed')
                     dev.updateStatesOnServer([{"key": "onOffState", "value": False},
                                               {"key": "lastPressed", "value": _now()}])
 
@@ -893,10 +892,77 @@ class Plugin(indigo.PluginBase):
                 indigo.trigger.execute(trig)
 
     # ====================================================================== #
+    # Board naming: ESPHome name for default-named boards, children follow renames
+    # ====================================================================== #
+    def _children_of(self, board_id):
+        for dev in indigo.devices.iter("self"):
+            if dev.deviceTypeId in CHILD_TYPE_IDS and dev.pluginProps.get("coreId") == str(board_id):
+                yield dev
+
+    def _rename(self, dev, new_name):
+        name = new_name if new_name not in indigo.devices else self.unique_device_name(new_name)
+        dev.name = name
+        dev.replaceOnServer()
+        return name
+
+    def _board_renamed(self, board_id, old, new):
+        """The board's Indigo device was renamed: update the live board and children still named after it."""
+        board = self.boards.get(board_id)
+        if board is not None:
+            board.name = new
+            try:
+                if not (indigo.devices[board_id].pluginProps.get("bleRoom", "") or "").strip():
+                    board.ble_room = new
+            except KeyError:
+                pass
+        prefix = old + " - "
+        renamed = 0
+        for child in list(self._children_of(board_id)):
+            if child.name.startswith(prefix):
+                self._rename(child, new + " - " + child.name[len(prefix):])
+                renamed += 1
+        if renamed:
+            self.logger.info(f'"{new}": renamed {renamed} device(s) to match (was "{old}")')
+
+    def adopt_board_name(self, board):
+        """Loop thread, on connect: a board still called "new device…" takes its ESPHome name."""
+        try:
+            dev = indigo.devices[board.dev_id]
+        except KeyError:
+            return
+        if not DEFAULT_NAME_RE.match(dev.name.strip()):
+            return
+        di = board.device_info
+        wanted = (getattr(di, "friendly_name", "") or getattr(di, "name", "") or "").strip()
+        if not wanted:
+            return
+        old = dev.name
+        new = self._rename(dev, wanted)
+        board.name = new           # before entities sync, so new devices get the right prefix
+        self.logger.info(f'Renamed "{old}" to "{new}" (the board\'s ESPHome name)')
+
+    def tidy_default_prefixes(self, board):
+        """Loop thread, on connect: children created under a default board name ("new device 1 - X")
+        before the board was renamed take the board's current name. One-off clean-up for boards set up
+        before renames were followed."""
+        if DEFAULT_NAME_RE.match(board.name.strip()):
+            return
+        renamed = 0
+        for child in list(self._children_of(board.dev_id)):
+            m = DEFAULT_PREFIX_RE.match(child.name)
+            if m:
+                self._rename(child, f"{board.name} - {m.group(1)}")
+                renamed += 1
+        if renamed:
+            self.logger.info(f'"{board.name}": renamed {renamed} device(s) that still had a default "new device" prefix')
+
+    # ====================================================================== #
     # Indigo change feed (for boards following Indigo states)
     # ====================================================================== #
     def deviceUpdated(self, orig, new):
         super().deviceUpdated(orig, new)
+        if new.deviceTypeId == CORE_TYPE and orig.name != new.name and new.pluginId == self.pluginId:
+            self._board_renamed(new.id, orig.name, new.name)
         if self.link.watch:
             self.link.indigo_changed("device", new.id)
 
@@ -1276,6 +1342,23 @@ class Plugin(indigo.PluginBase):
             self.logger.warning("Enable the Device Builder integration first")
             return
         self._background(self.backup_all(log=True), "Backup")
+
+    def config_open_setup_page(self, values, type_id, dev_id):
+        """Board dialog button: open the setup page with this board selected."""
+        cfg = (values.get("dashboardConfiguration", "") or "").strip()
+        board = self.boards.get(dev_id)
+        if not cfg and board is not None:
+            cfg = board.db_config
+        url = self.setup_page_url()
+        if cfg:
+            if not cfg.endswith((".yaml", ".yml")):
+                cfg += ".yaml"
+            url += "?board=" + urllib.parse.quote(cfg)
+        else:
+            self.logger.info("This board isn't matched to a Device Builder configuration yet - "
+                             "opening the setup page's board list")
+        subprocess.Popen(["/usr/bin/open", url])
+        return values
 
     def menu_open_setup_page(self, *args, **kwargs):
         url = self.setup_page_url()

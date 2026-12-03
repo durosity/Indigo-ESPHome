@@ -228,6 +228,8 @@ class ESPBoard:
             brief = self._dropped_at is not None and self._offline_handle is not None
             outage = time.monotonic() - self._dropped_at if self._dropped_at else 0
             self._cancel_offline_timer()
+            self.plugin.adopt_board_name(self)
+            self.plugin.tidy_default_prefixes(self)
             self._update_core_info(len(entities))
             self.sync_entities(entities, services)
             self.client.subscribe_states(self._on_state)
@@ -925,7 +927,9 @@ class ESPBoard:
 
         try:
             self.plugin.run_coro(_invoke(), timeout=10)
-            if self.plugin.debug:
+            if self.plugin.pluginPrefs.get("logCommands", False):
+                self.logger.info(f'sent "{dev.name}" {describe_command(method, args, kwargs)}')
+            elif self.plugin.debug:
                 self.logger.debug(f'"{dev.name}": {method}({args}, {kwargs})')
             return True
         except Exception as err:
@@ -957,3 +961,98 @@ def coerce_arg(arg_type, value):
         return scalar[arg_type](value)
     items = value if isinstance(value, list) else [x.strip() for x in str(value).split(",") if x.strip()]
     return [scalar[arg_type - 4](x) for x in items]
+
+
+# ---------------------------------------------------------------------- #
+# Human-readable command descriptions for the "Log commands sent" option,
+# in the style of Indigo's own `sent "Device" on` lines.
+# ---------------------------------------------------------------------- #
+def _pct(value):
+    try:
+        return str(int(round(float(value) * 100)))
+    except (TypeError, ValueError):
+        return "?"
+
+
+def _num(value):
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    return str(int(f)) if f == int(f) else f"{f:.6g}"
+
+
+def _on_off(value):
+    return "on" if value else "off"
+
+
+def describe_command(method, args, kwargs):
+    kw = {k: v for k, v in kwargs.items() if k != "device_id" and v is not None}
+    first = args[0] if args else None
+    if method == "switch_command":
+        return _on_off(first)
+    if method == "button_command":
+        return "press"
+    if method == "number_command":
+        return _num(first)
+    if method in ("select_command", "text_command"):
+        return f'"{first}"'
+    if method == "lock_command":
+        return {0: "unlock", 1: "lock", 2: "open"}.get(int(first), str(first)) if first is not None else "lock"
+    parts = []
+    if method == "light_command":
+        if kw.get("state") is False:
+            parts.append("off")
+        if "brightness" in kw:
+            parts.append(f"brightness to {_pct(kw['brightness'])}")
+        if "rgb" in kw:
+            peak = float(kw.get("color_brightness", 1.0))
+            r, g, b = (int(round(c * peak * 100)) for c in kw["rgb"])
+            parts.append(f"colour to red {r}, green {g}, blue {b}")
+        if "white" in kw:
+            parts.append(f"white to {_pct(kw['white'])}")
+        if kw.get("color_temperature"):
+            parts.append(f"white temperature to {int(round(1e6 / kw['color_temperature']))}K")
+        if kw.get("effect"):
+            parts.append(f'effect "{kw["effect"]}"')
+        if not parts and kw.get("state") is True:
+            parts.append("on")
+        if "transition_length" in kw and parts:
+            parts[-1] += f" over {_num(kw['transition_length'])}s"
+    elif method in ("cover_command", "valve_command"):
+        if kw.get("stop"):
+            parts.append("stop")
+        if "position" in kw:
+            pos = float(kw["position"])
+            parts.append("open" if pos >= 1 else "close" if pos <= 0 else f"position to {_pct(pos)}")
+        if "tilt" in kw:
+            parts.append(f"tilt to {_pct(kw['tilt'])}")
+    elif method == "fan_command":
+        if "state" in kw and "speed_level" not in kw:
+            parts.append(_on_off(kw["state"]))
+        if "speed_level" in kw:
+            parts.append(f"speed to level {kw['speed_level']}")
+        if "oscillating" in kw:
+            parts.append(f"oscillation {_on_off(kw['oscillating'])}")
+        if "direction" in kw:
+            parts.append(f"direction {enum_name(kw['direction'])}")
+        if kw.get("preset_mode"):
+            parts.append(f'preset "{kw["preset_mode"]}"')
+    elif method == "climate_command":
+        if "mode" in kw:
+            parts.append(f"mode {enum_name(kw['mode'])}")
+        if "target_temperature" in kw:
+            parts.append(f"setpoint to {_num(kw['target_temperature'])}")
+        if "target_temperature_low" in kw:
+            parts.append(f"heat setpoint to {_num(kw['target_temperature_low'])}")
+        if "target_temperature_high" in kw:
+            parts.append(f"cool setpoint to {_num(kw['target_temperature_high'])}")
+        if "fan_mode" in kw or "custom_fan_mode" in kw:
+            parts.append(f"fan {kw.get('custom_fan_mode') or enum_name(kw.get('fan_mode'))}")
+        if "preset" in kw or "custom_preset" in kw:
+            parts.append(f"preset {kw.get('custom_preset') or enum_name(kw.get('preset'))}")
+        if "swing_mode" in kw:
+            parts.append(f"swing {enum_name(kw['swing_mode'])}")
+        if "target_humidity" in kw:
+            parts.append(f"humidity to {_num(kw['target_humidity'])}%")
+    return ", ".join(parts) or method.replace("_command", "")

@@ -89,6 +89,10 @@
     <Field id="debugHeader" type="label" fontColor="blue">
         <Label>Logging</Label>
     </Field>
+    <Field id="logCommands" type="checkbox" defaultValue="false">
+        <Label>Log commands sent:</Label>
+        <Description>Log a line each time Indigo sends a command to a board, e.g. sent "TV Lift - Up" on</Description>
+    </Field>
     <Field id="showDebugInfo" type="checkbox" defaultValue="false">
         <Label>Debug:</Label>
         <Description>Verbose logging in the Indigo Event Log</Description>

@@ -42,6 +42,14 @@
             <Field id="dbHelp" type="label" fontSize="small" alignWithControl="true">
                 <Label>Optional, e.g. kitchen-sensor.yaml. Leave blank to match automatically by node name.</Label>
             </Field>
+            <Field id="openSetupPage" type="button">
+                <Label>Board setup page:</Label>
+                <Title>Open Board Setup Page</Title>
+                <CallbackMethod>config_open_setup_page</CallbackMethod>
+            </Field>
+            <Field id="setupHelp" type="label" fontSize="small" alignWithControl="true">
+                <Label>Opens this board's YAML, modules, flashing and live logs in your browser.</Label>
+            </Field>
             <Field id="sepHealth" type="separator"/>
             <Field id="graceSeconds" type="textfield" defaultValue="30">
                 <Label>Offline grace period (s):</Label>

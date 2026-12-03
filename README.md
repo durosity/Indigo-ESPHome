@@ -30,6 +30,8 @@ By Durosity.
 - **Entity sync:** devices are created automatically when a board connects. Entities later removed from the firmware
   are flagged "removed" rather than deleted. You can rename Indigo devices freely.
 - **Board logs** can be forwarded to the Indigo Event Log, at a level you choose per board.
+- **Command logging** (optional, off by default): log a line each time Indigo sends a command, e.g.
+  `sent "TV Lift - Up" on`. Turn it on under **Log commands sent** in the plugin config.
 - **Firmware management** via the ESPHome Device Builder: validate, compile, compile + install OTA, an
   "update available" state, an "Update All Out-of-date Boards" action and a "Firmware Build Finished" trigger.
   Full build logs are written to the plugin's log folder.
@@ -47,6 +49,11 @@ By Durosity.
 1. Create a new device of type **ESPHome Board**.
 2. Enter the board's IP address or `name.local`, and the `api: encryption: key:` from its YAML.
 3. Save. The plugin connects and creates Indigo devices for the board's entities, in a folder named after the board.
+
+**Naming:** if you save the board with Indigo's default name ("new device…"), it takes the board's ESPHome name when
+it first connects, and its devices are named "<board> - <entity>". Rename the board in Indigo at any time; devices
+still named after it are renamed to match, and log lines use the new name straight away. Devices you've renamed
+yourself are left alone.
 
 ## Firmware management with the Device Builder
 
@@ -94,6 +101,7 @@ Indigo login. It takes a board from nothing to an Indigo device in four steps:
    automatically, using `name.local` and the generated key. It connects once the board joins Wi-Fi, and its entities
    appear as devices.
 
+You can also open it from any board's settings with **Open Board Setup Page**, which goes straight to that board.
 The page is at `/message/com.durosity.indigoplugin.esphome/ui/` on your Indigo web server. Set the server's address
 under *Indigo web server URL* in the plugin config if it isn't `http://localhost:8176`.
 

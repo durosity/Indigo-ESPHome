@@ -1416,7 +1416,15 @@ $("liveClear").addEventListener("click", () => { $("liveLog").textContent = ""; 
 window.addEventListener("beforeunload", (e) => { if (selected && ed.value !== original) e.preventDefault(); });
 
 renderEditor();
-refresh();
+// Opened from a board's settings in Indigo: .../ui/?board=kitchen-sensor.yaml
+async function openRequestedBoard() {
+  const want = new URLSearchParams(location.search).get("board");
+  if (!want) return;
+  if (state.configs.some((c) => c.configuration === want)) await selectConfig(want);
+  else if (state.builder && !state.error) showError(`No configuration called ${want} in Device Builder.`);
+}
+
+refresh().then(openRequestedBoard);
 setInterval(() => { if (!activeJob) refresh(); }, 30000);
 
 </script>
